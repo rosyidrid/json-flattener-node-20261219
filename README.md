@@ -1,10 +1,10 @@
 # Fastest Nested JSON Flattener to Dotted CSV
 
-[![make.fun](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce.svg)](https://make.fun/competitions/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
-[![Rank](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce/rosyidrid/json-flattener-node-20261219/rank.svg)](https://make.fun/competitions/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
-[![Reward](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce/rosyidrid/json-flattener-node-20261219/reward.svg)](https://make.fun/competitions/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
+[![make.fun](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
+[![Rank](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce/rosyidrid/json-flattener-node-20261219/rank.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
+[![Reward](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce/rosyidrid/json-flattener-node-20261219/reward.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
 
-High-performance Node.js 22 solution for [Fastest Nested JSON Flattener to Dotted CSV](https://make.fun/competitions/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce).
+High-performance Node.js 22 solution for [Fastest Nested JSON Flattener to Dotted CSV](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce).
 
 ## Architecture
 

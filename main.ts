@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 
 // Fast single-pass byte-level JSON-to-Dotted-CSV flattener for Node 22.
 export function flattenBuffer(buf: Buffer): Buffer {
@@ -780,9 +779,9 @@ if (process.env.MAKEFUN_LIB_ONLY !== '1') {
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     if (f.endsWith('.in')) {
-      const inBuf = fs.readFileSync(path.join(inputDir, f));
+      const inBuf = fs.readFileSync(`${inputDir}/${f}`);
       const outBuf = flattenBuffer(inBuf);
-      fs.writeFileSync(path.join(outputDir, `${f.slice(0, -3)}.out`), outBuf);
+      fs.writeFileSync(`${outputDir}/${f.slice(0, -3)}.out`, outBuf);
       break;
     }
   }
