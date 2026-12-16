@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-const CHUNK_SIZE = 262144;
+const CHUNK_SIZE = 16384;
 const COMMA_CACHE = new Array(256);
 COMMA_CACHE[0] = '';
 for (let i = 1; i < 256; i++) COMMA_CACHE[i] = COMMA_CACHE[i - 1] + ',';
@@ -17,10 +17,10 @@ function csvField(s) {
 }
 
 /**
- * Flatten a JSON array buffer into dotted CSV, streaming output in fixed-size chunks.
+ * Flatten a JSON array string into dotted CSV, streaming output in 16 KiB chunks.
  */
-function flattenCore(inBuf, writeChunk) {
-  const data = JSON.parse(inBuf.toString('utf8'));
+function flattenCore(jsonStr, writeChunk) {
+  const data = JSON.parse(jsonStr);
   const nRows = data.length;
   if (nRows === 0) {
     writeChunk('\n');
@@ -29,39 +29,67 @@ function flattenCore(inBuf, writeChunk) {
 
   const colMap = new Map();
   const colNames = [];
+  const root = { colId: -1, children: new Map() };
   const rows = new Array(nRows);
 
-  function walk(obj, prefix, row) {
-    for (const k in obj) {
+  function getColId(node, prefix, k) {
+    let ch = node.children;
+    if (ch === null) {
+      ch = new Map();
+      node.children = ch;
+    }
+    let child = ch.get(k);
+    if (child === undefined) {
+      child = { colId: -1, children: null };
+      ch.set(k, child);
+    }
+    let cid = child.colId;
+    if (cid === -1) {
+      const colName = prefix === '' ? k : prefix + '.' + k;
+      const existing = colMap.get(colName);
+      if (existing !== undefined) {
+        cid = existing;
+      } else {
+        cid = colNames.length;
+        colMap.set(colName, cid);
+        colNames.push(colName);
+      }
+      child.colId = cid;
+    }
+    return cid;
+  }
+
+  function walk(obj, node, prefix, row) {
+    const keys = Object.keys(obj);
+    const kLen = keys.length;
+    for (let i = 0; i < kLen; i++) {
+      const k = keys[i];
       const v = obj[k];
-      const col = prefix === '' ? k : prefix + '.' + k;
       if (v !== null && typeof v === 'object') {
         if (Array.isArray(v)) {
-          let cid = colMap.get(col);
-          if (cid === undefined) {
-            cid = colNames.length;
-            colMap.set(col, cid);
-            colNames.push(col);
-          }
-          row.push(cid, JSON.stringify(v));
+          row.push(getColId(node, prefix, k), JSON.stringify(v));
         } else {
-          walk(v, col, row);
+          let ch = node.children;
+          if (ch === null) {
+            ch = new Map();
+            node.children = ch;
+          }
+          let child = ch.get(k);
+          if (child === undefined) {
+            child = { colId: -1, children: null };
+            ch.set(k, child);
+          }
+          walk(v, child, prefix === '' ? k : prefix + '.' + k, row);
         }
       } else {
-        let cid = colMap.get(col);
-        if (cid === undefined) {
-          cid = colNames.length;
-          colMap.set(col, cid);
-          colNames.push(col);
-        }
-        row.push(cid, v === null ? '' : typeof v === 'string' ? v : String(v));
+        row.push(getColId(node, prefix, k), v === null ? '' : typeof v === 'string' ? v : String(v));
       }
     }
   }
 
   for (let i = 0; i < nRows; i++) {
     const row = [];
-    walk(data[i], '', row);
+    walk(data[i], root, '', row);
     rows[i] = row;
   }
 
@@ -96,7 +124,10 @@ function flattenCore(inBuf, writeChunk) {
   }
   out += '\n';
 
-  let tmpIdx = new Float64Array(64);
+  const tmpCol = new Int32Array(32);
+  const tmpVal = new Array(32);
+  let bigOrder = new Int32Array(64);
+  let bigCol = new Int32Array(64);
   let denseSeen = null;
   let denseVal = null;
   let stamp = 0;
@@ -124,8 +155,41 @@ function flattenCore(inBuf, writeChunk) {
       continue;
     }
 
+    // Direct insertion sort on parallel (tmpCol, tmpVal) for small rows
+    if (m <= 32) {
+      for (let i = 0; i < m; i++) {
+        const c = oldToNew[row[i * 2]];
+        const v = row[i * 2 + 1];
+        let j = i - 1;
+        while (j >= 0 && tmpCol[j] > c) {
+          tmpCol[j + 1] = tmpCol[j];
+          tmpVal[j + 1] = tmpVal[j];
+          j--;
+        }
+        tmpCol[j + 1] = c;
+        tmpVal[j + 1] = v;
+      }
+      let curCol = 0;
+      for (let i = 0; i < m; i++) {
+        const targetCol = tmpCol[i];
+        if (i + 1 < m && tmpCol[i + 1] === targetCol) continue;
+        const gap = targetCol - curCol;
+        if (gap > 0) out += commas(gap);
+        curCol = targetCol;
+        out += csvField(tmpVal[i]);
+      }
+      const trailing = numCols - 1 - curCol;
+      if (trailing > 0) out += commas(trailing);
+      out += '\n';
+      if (out.length >= CHUNK_SIZE) {
+        writeChunk(out);
+        out = '';
+      }
+      continue;
+    }
+
     // Dense row fast-path: O(m + numCols) scatter-emit without sorting
-    if (m > 32 && m * 4 >= numCols) {
+    if (m * 4 >= numCols) {
       if (denseSeen === null) {
         denseSeen = new Int32Array(numCols);
         denseVal = new Array(numCols);
@@ -148,37 +212,26 @@ function flattenCore(inBuf, writeChunk) {
       continue;
     }
 
-    if (m > tmpIdx.length) {
-      tmpIdx = new Float64Array(Math.max(m, tmpIdx.length * 2));
+    if (m > bigOrder.length) {
+      const cap = Math.max(m, bigOrder.length * 2);
+      bigOrder = new Int32Array(cap);
+      bigCol = new Int32Array(cap);
     }
-    // Pack (newColId, originalOrder) so duplicate dotted paths resolve last-write-wins
     for (let i = 0; i < m; i++) {
-      tmpIdx[i] = oldToNew[row[i * 2]] * 4194304 + i;
+      bigOrder[i] = i;
+      bigCol[i] = oldToNew[row[i * 2]];
     }
-    if (m <= 32) {
-      for (let i = 1; i < m; i++) {
-        const key = tmpIdx[i];
-        let j = i - 1;
-        while (j >= 0 && tmpIdx[j] > key) {
-          tmpIdx[j + 1] = tmpIdx[j];
-          j--;
-        }
-        tmpIdx[j + 1] = key;
-      }
-    } else {
-      tmpIdx.subarray(0, m).sort();
-    }
+    bigOrder.subarray(0, m).sort((a, b) => bigCol[a] - bigCol[b] || a - b);
 
     let curCol = 0;
     for (let i = 0; i < m; i++) {
-      const packed = tmpIdx[i];
-      const targetCol = Math.floor(packed / 4194304);
-      if (i + 1 < m && Math.floor(tmpIdx[i + 1] / 4194304) === targetCol) continue;
-      const origIdx = packed % 4194304;
+      const idx = bigOrder[i];
+      const targetCol = bigCol[idx];
+      if (i + 1 < m && bigCol[bigOrder[i + 1]] === targetCol) continue;
       const gap = targetCol - curCol;
       if (gap > 0) out += commas(gap);
       curCol = targetCol;
-      out += csvField(row[origIdx * 2 + 1]);
+      out += csvField(row[idx * 2 + 1]);
     }
     const trailing = numCols - 1 - curCol;
     if (trailing > 0) out += commas(trailing);
@@ -194,10 +247,10 @@ function flattenCore(inBuf, writeChunk) {
 }
 
 /**
- * Flatten a JSON array buffer directly to an open file descriptor in 256 KiB chunks.
+ * Flatten a JSON array string directly to an open file descriptor in 16 KiB chunks.
  */
-export function flattenToFd(inBuf, fd) {
-  flattenCore(inBuf, (chunk) => {
+export function flattenToFd(inStr, fd) {
+  flattenCore(inStr, (chunk) => {
     fs.writeSync(fd, chunk);
   });
 }
@@ -207,7 +260,7 @@ export function flattenToFd(inBuf, fd) {
  */
 export function flattenBuffer(inBuf) {
   const chunks = [];
-  flattenCore(inBuf, (chunk) => {
+  flattenCore(inBuf.toString('utf8'), (chunk) => {
     chunks.push(Buffer.from(chunk, 'utf8'));
   });
   return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
@@ -220,10 +273,10 @@ if (process.env.MAKEFUN_LIB_ONLY !== '1') {
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     if (f.endsWith('.in')) {
-      const inBuf = fs.readFileSync(inputDir + '/' + f);
+      const inStr = fs.readFileSync(inputDir + '/' + f, 'utf8');
       const fd = fs.openSync(outputDir + '/' + f.slice(0, -3) + '.out', 'w');
       try {
-        flattenToFd(inBuf, fd);
+        flattenToFd(inStr, fd);
       } finally {
         fs.closeSync(fd);
       }
