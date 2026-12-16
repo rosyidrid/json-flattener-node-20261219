@@ -8,7 +8,8 @@ High-performance Node.js 22 solution for [Fastest Nested JSON Flattener to Dotte
 
 ## Architecture
 
-- **`main.ts`**: Single-pass `Buffer` byte-level JSON scanner with zero `JSON.parse` / `JSON.stringify` overhead, prototype-safe prefix-trie key resolution with open-addressed byte-hash caching, flat typed-array cell storage, and zero-copy UTF-8 slice emission.
+- **`main.ts`**: 1-line ESM trampoline (`import './main.mjs';`) minimizing Node 22 cold-start and TypeScript type-stripping overhead.
+- **`main.mjs`**: Lean native `JSON.parse` + prototype-safe `Map` column registry + sparse/dense hybrid row emitter with cached comma runs and 256 KiB streaming chunk flushes via `fs.writeSync`.
 - **`test/oracle.mjs`**: Spec-compliant reference oracle.
 - **`test/fuzz.mjs` & `test/run_fuzz.mjs`**: 1,500+ randomized fuzz cases + dev examples verification.
 - **`test/bench.mjs`**: Local benchmark comparing `main.ts` against the reference oracle.
