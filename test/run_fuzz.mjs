@@ -1,6 +1,10 @@
 process.env.MAKEFUN_LIB_ONLY = '1';
 const mod = await import('../main.ts');
-const { flattenBuffer } = mod.default || mod;
+const { flattenTinyBuffer, flattenLargeBuffer } = mod.default || mod;
 const { runFuzz } = await import('./fuzz.mjs');
 
-runFuzz(flattenBuffer, 1500);
+console.log('=== Fuzzing Tiny Path (<32KB, f.cjs) ===');
+runFuzz(flattenTinyBuffer, 1500);
+
+console.log('=== Fuzzing Large Path (>=32KB, s.cjs) ===');
+runFuzz(flattenLargeBuffer, 1500);
