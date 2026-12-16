@@ -3,7 +3,8 @@ import path from 'node:path';
 import { flattenJsonToCsvOracle } from './oracle.mjs';
 
 process.env.MAKEFUN_LIB_ONLY = '1';
-const { flattenBuffer } = await import('../main.mjs');
+const mod = await import('../main.ts');
+const { flattenBuffer } = mod.default || mod;
 
 const KIT_DIR = '/Users/ridho/My Project/make.fun/json-flattener-node/kit/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce-kit';
 const p1Buf = fs.readFileSync(path.join(KIT_DIR, 'examples/input/p1-practice.in'));
